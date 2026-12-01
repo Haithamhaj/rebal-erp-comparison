@@ -1,6 +1,6 @@
 export const REVIEW_DATE='2026-12-01';
 export const vendors=[{id:'odoo',name:'Odoo',sub:'Enterprise',color:'#77516f',domain:'odoo.com'},{id:'zoho',name:'Zoho',sub:'One · Books · Inventory · POS',color:'#2469b3',domain:'zoho.com'},{id:'qoyod',name:'قيود',sub:'Qoyod',color:'#e77431',domain:'qoyod.com'},{id:'daftra',name:'دفترة',sub:'Daftra',color:'#158b9f',domain:'daftra.com'}];
-export const statuses={A:{label:'موثّق',short:'✓',class:'available'},P:{label:'مشروط / جزئي',short:'◐',class:'partial'},U:{label:'غير مؤكد',short:'?',class:'unknown'}};
+export const statuses={A:{label:'متوفر أصليًا',short:'✓',class:'available'},B:{label:'إضافة جاهزة',short:'+',class:'addon'},C:{label:'عمل خارجي / API',short:'↗',class:'external'},L:{label:'متوفر بحدود',short:'◐',class:'partial'},N:{label:'غير مدعوم',short:'×',class:'unsupported'},U:{label:'غير محسوم بالدليل',short:'?',class:'unknown'},T:{label:'تقييم عملي',short:'≈',class:'test'}};
 export const sections=[['overview','الخلاصة'],['core','الوحدات'],['operations','التشغيل'],['manufacturing','التصنيع'],['technology','التقنية وAI وPOS'],['cost','التكلفة'],['requirements','المتطلبات'],['sources','المصادر']];
 export const modules=[['accounting','المحاسبة'],['pos','نقاط البيع'],['inventory','المخزون'],['purchase','المشتريات'],['sales','المبيعات'],['manufacturing','التصنيع'],['barcode','الباركود'],['quality','الجودة'],['crm','CRM'],['employees','الموظفون'],['fleet','الأسطول'],['expenses','المصروفات'],['dashboards','التقارير'],['approvals','الموافقات'],['documents','المستندات'],['maintenance','الصيانة'],['integration','التكامل'],['technology','التقنية']];
 // The supplied preliminary report is retained for audit, never used as evidence.
@@ -13,5 +13,7 @@ const definitions=[
 export const sources={};
 export const features=definitions.map(([id,section,label,module,preliminary])=>({id,section,label,module,preliminary,cells:Object.fromEntries(vendors.map((v,i)=>[v.id,{status:'U',detail:'لم يُثبت هذا المتطلب بدليل رسمي محدد في هذه المراجعة. يلزم تأكيد نطاق الخطة وطريقة التشغيل.',sources:[],preliminary:preliminary[i]}]))}));
 export function evidence(featureIds,vendor,status,sourceIds,detail){for(const id of featureIds.split(' ')){const f=features.find(x=>x.id===id);if(!f)throw new Error(`Unknown feature ${id}`);f.cells[vendor]={...f.cells[vendor],status,sources:sourceIds.split(' ').filter(Boolean),detail};}}
-export const defaultRequired=['accounting','pos','inventory','purchase','sales','manufacturing','barcode'];
-export function readiness(vendor,required){const rows=features.filter(f=>required.includes(f.module)&&['core','operations','manufacturing'].includes(f.section));return {rows,total:rows.length,A:rows.filter(f=>f.cells[vendor].status==='A').length,P:rows.filter(f=>f.cells[vendor].status==='P').length,U:rows.filter(f=>f.cells[vendor].status==='U').length};}
+export const defaultRequired=['accounting','pos','inventory','purchase','sales','manufacturing','barcode','quality','crm','employees','integration'];
+// Count duplicated details only once.
+const repeated=new Set(['mfgBom','mfgOrders','mfgCenters','mfgCost','mfgWaste','mfgQuality','mfgMaintenance','posEase']);
+export function readiness(vendor,required){const rows=features.filter(f=>required.includes(f.module)&&!repeated.has(f.id));const counts=Object.fromEntries(Object.keys(statuses).map(k=>[k,rows.filter(f=>f.cells[vendor].status===k).length]));return {rows,total:rows.length,...counts};}
