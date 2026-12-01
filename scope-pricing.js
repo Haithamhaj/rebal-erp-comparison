@@ -14,7 +14,11 @@ const nsum=(arr,key)=>arr.reduce((n,r)=>n+(typeof r[key]==='number'?r[key]:0),0)
 const calcMul=(n,qty)=>n===null?null:n*qty;
 export function compareScope(input={},required=modules.map(m=>m[0]),overrides={},quoteInputs={},scopeRates={}){
  const s={...defaults,...scopeDefaults,...input}, selected=new Set(required),has=(...keys)=>keys.some(k=>selected.has(k)), rr={...scopeRateDefaults,...scopeRates}, errors=[];
- const needsPOS=has('pos'),needsSalla=has('integration')||s.salla;
+ const needsPOS=has('pos','barcode'),needsSalla=has('integration')||s.salla;
+ const hrOnly=Math.max(s.hrOnlyUsers,Math.max(0,s.employees-s.users));
+ if(needsPOS&&s.posUsers<1)errors.push('يلزم مستخدم POS واحد على الأقل عند اختيار نقاط البيع أو الباركود الموزون.');
+ if(has('employees')&&s.hrOnlyUsers>s.employees)errors.push('عدد موظفي HR فقط غير صالح.');
+ for(const [key,val] of Object.entries(quoteInputs))for(const amount of Object.values(val||{}))if(amount!==''&&amount!==undefined&&amount!==null&&(!Number.isFinite(Number(amount))||Number(amount)<0))errors.push('أدخل مبلغًا صالحًا غير سالب في '+key+'.');
  for(const k of ['routeUsers','crmUsers','expenseUsers','reportUsers','documentUsers','hrOnlyUsers']){
   if(!Number.isInteger(s[k])||s[k]<(k==='hrOnlyUsers'?0:1)|| (k!=='hrOnlyUsers'&&s[k]>s.users))errors.push('عدد المستخدمين في التطبيقات الإضافية يجب أن يكون صحيحًا ولا يتجاوز إجمالي مستخدمي النظام.');
  }
@@ -53,18 +57,24 @@ export function compareScope(input={},required=modules.map(m=>m[0]),overrides={}
   if(s.odooPlan==='custom')add('odoo','salla','موصل سلة TECFY (أو بديل متوافق)',[],'odoo-salla-price-2026','الاشتراك المرجعي للموصل؛ تحقق من عمله عبر API على Online.',r.odooSallaMonthly,r.odooSallaAnnual);
   else gap('odoo','تكامل سلة غير مغطى بخطة Standard',[],'odoo-pricing','الربط المقارن يحتاج Custom؛ لم نضف رسوم موصل لا يمكن تشغيله وفق هذا السيناريو.');
  }
+ if(s.odooLightUsers)gap('odoo','صلاحيات وتسعير Light User مشروطان',[],'odoo-pricing','Light لا يغطي Sales أو Accounting؛ يجب أن يطابق المستخدمون الكاملون أدوار المحاسبة والمبيعات والمشتريات والتصنيع. التسعير يحتاج عرضًا مكتوبًا.');
+ if(has('employees')&&hrOnly>0){quote('odoo','hr-only','ترخيص '+hrOnly+' سجل موظف بلا مستخدم كامل',['employees'],'odoo-pricing','قد تحتاج سجلات الموظفين غير المرتبطة بمستخدم كامل إلى Light؛ يلزم تحديد الأدوار والترخيص في عرض أودو.');}
  if(needsSalla&&s.odooPlan==='custom')by.odoo.notes.push('موصل سلة مسعّر استرشاديًا؛ اختبار مزامنة المخزون والفواتير وتوافق Online مطلوب قبل الاعتماد.');
  if(has('delivery'))by.odoo.notes.push('الخرائط المتقدمة تعتمد على Mapbox؛ رسوم الاستخدام المحتملة خارج السعر، والتسليم العادي لا يحتاج تطبيق سائق مستقل.');
  // Zoho: either One for the broad suite, or individual paid apps for the same selections.
  inc('zoho',s.zohoPlan==='books'?'Books Elite — المحاسبة والمخزون والمشتريات والمبيعات':'Zoho One Standard — Books + Inventory + CRM + People + Expense + Analytics + WorkDrive + Creator',['accounting','inventory','purchase','sales','presales','barcode',...(s.zohoPlan==='books'?['approvals']:['crm','employees','expenses','dashboards','approvals','documents','technology'])],s.zohoPlan==='books'?'zoho-books-price-2026':'scope-zoho-one-details','الخصائص والحدود تختلف حسب التطبيق.');
- if(needsPOS)inc('zoho','Zoho POS — مدفوع ضمن سطور الترخيص',['pos'],'zoho-pos-pricing','موقعان؛ سعر النسخة السعودية قد يختلف حسب العملة. لم نفترض أن POS مشمول في One.');
+ if(needsPOS)inc('zoho','Zoho POS — مدفوع ضمن سطور الترخيص',['pos','barcode'],'zoho-pos-pricing','عدد المواقع حسب المدخلات؛ سعر النسخة السعودية قد يختلف حسب العملة. لم نفترض أن POS مشمول في One.');
+ if(needsPOS){gap('zoho','التأكد من استحقاق باركود الوزن السعودي وتوزيع مواقع POS',[],'zoho-pos-pricing','إضافة مواقع التخزين في POS منفصلة عن مواقع Books/Inventory؛ لا يفترض التزامن أو شمول كل مخزن. صيغة باركود الميزان الموزون تحتاج اختبار النسخة السعودية.');if(s.warehouses>s.branches)quote('zoho','pos-storage','مواقع تخزين POS الإضافية إن لزم',[],'zoho-pos-pricing','عدد المخازن الإضافية والتكامل مع مخزون الكتب يحتاج تأكيدًا؛ ليس كل مخزن Books موقع POS بالضرورة.');if(s.zohoPosPlan==='standard')gap('zoho','إغلاق جلسة الكاشير وتتبع النقد',[],'zoho-pos-pricing','Standard لا يغطي Session & Cash Tracking كما في Professional؛ لا يعد بديلًا مكافئًا دون تأكيد.');}
+ if(s.zohoPlan!=='books'&&Math.max(s.branches,s.warehouses)>6&&has('inventory','accounting','sales','purchase','delivery'))quote('zoho','one-locations','توسعة مواقع Books / Inventory فوق 6',[],'scope-zoho-one-details','حد المواقع المشترك في الخطة يحتاج ترقية أو عرض سعر. نفترض تداخل مواقع الفروع والمستودعات؛ العدد الفعلي قد يكون أكبر.');
+ if(s.zohoPlan==='flexible'&&has('employees')&&hrOnly>0)quote('zoho','hr-only','استحقاق '+hrOnly+' موظفًا دون مستخدم مرخّص',['employees'],'scope-zoho-one-details','تأكد من تراخيص Zoho People / One للموظفين غير الحاصلين على ترخيص كامل.');
+ if(has('inventory')){quote('zoho','fefo','استحقاق FEFO أو ترقية Inventory Enterprise',['inventory'],'z2-fefo','FEFO تلقائي معلن بإتاحة مبكرة ويتطلب التفعيل؛ لا يفترض شمول One أو Books Elite.');gap('zoho','FEFO التلقائي غير مثبت ضمن الباقة المختارة',['inventory'],'z2-fefo','التفعيل والاستحقاق يحتاجان تأكيد المورد.');}
  if(s.zohoPlan==='books'){
   if(has('crm','delivery'))add('zoho','crm','Zoho CRM Professional — '+s.crmUsers+' مستخدمين',['crm','delivery'],'scope-zoho-crm','مطلوب أيضًا لـ RouteIQ؛ يحسب مرة واحدة.',calcMul(rr.zohoCrmMonthly,s.crmUsers),calcMul(rr.zohoCrmYearlyMonthly,s.crmUsers*12));
   if(has('employees'))add('zoho','people','Zoho People Professional — '+Math.max(5,s.employees)+' موظفين',['employees'],'scope-zoho-people','حد أدنى 5؛ ملفات الموظفين والحضور.',calcMul(rr.zohoPeopleMonthly,Math.max(5,s.employees)),calcMul(rr.zohoPeopleYearlyMonthly,12*Math.max(5,s.employees)));
   if(has('expenses'))add('zoho','expense','Zoho Expense Standard — '+Math.max(5,s.expenseUsers)+' مستخدمين',['expenses'],'scope-zoho-expense','مصروفات الموظفين والموافقات؛ حد أدنى 5.',calcMul(rr.zohoExpenseMonthly,Math.max(5,s.expenseUsers)),calcMul(rr.zohoExpenseYearlyMonthly,12*Math.max(5,s.expenseUsers)));
   if(has('dashboards'))add('zoho','analytics','Zoho Analytics Standard + مستخدمين إضافيين',['dashboards'],'scope-zoho-analytics','5 مستخدمين ضمن Standard؛ إجمالي '+s.reportUsers+' مستخدمًا للوحة.',rr.zohoAnalyticsMonthly+rr.zohoAnalyticsUserMonthly*Math.max(0,s.reportUsers-5),12*(rr.zohoAnalyticsYearlyMonthly+rr.zohoAnalyticsUserYearlyMonthly*Math.max(0,s.reportUsers-5)));
   if(has('documents'))add('zoho','workdrive','Zoho WorkDrive Team — '+Math.max(3,s.documentUsers)+' مستخدمين',['documents'],'scope-zoho-workdrive','حد أدنى 3؛ تخزين ومشاركة مستندات.',calcMul(rr.zohoWorkDriveMonthly,Math.max(3,s.documentUsers)),calcMul(rr.zohoWorkDriveYearlyMonthly,12*Math.max(3,s.documentUsers)));
-  if(has('technology'))quote('zoho','creator','Zoho Creator / وظائف Zia المتقدمة',['technology'],'scope-zoho-one-details','Books لا يشمل Creator أو كامل Zia؛ السعر والنطاق يتحددان وفق التطبيقات المطلوبة.');
+  if(has('technology')){quote('zoho','creator','Zoho Creator / وظائف Zia المتقدمة',['technology'],'scope-zoho-one-details','Books لا يشمل Creator أو كامل Zia؛ السعر والنطاق يتحددان وفق التطبيقات المطلوبة.');gap('zoho','تغطية التقنية المتقدمة بخطة Books',['technology'],'scope-zoho-one-details','التغطية تعتمد على المنتجات الإضافية.');}
  }
  if(has('delivery')){
   add('zoho','routeiq','RouteIQ Professional — '+s.routeUsers+' مستخدمين',['delivery'],'scope-zoho-route','اشتراك مستقل عن One، لتوزيع المسارات والمتابعة؛ ربطه بأوامر Inventory يحتاج اختبارًا.',calcMul(rr.zohoRouteMonthly,s.routeUsers),calcMul(rr.zohoRouteYearlyMonthly,12*s.routeUsers));
@@ -81,8 +91,8 @@ export function compareScope(input={},required=modules.map(m=>m[0]),overrides={}
  inc('qoyod','تصنيع المنتجات المجمعة',['manufacturing'],'q2-mfg','يغطي التجميع، لا نظام MRP كامل مثبت.');
  if(has('crm'))quote('qoyod','crm','QCRM — اشتراك مستقل',['crm'],'scope-qcrm','قيود يصرح بأنه اشتراك منفصل؛ السعر يحدد في العرض التجريبي.');
  if(has('employees')){
-  const n=s.employees,annual=n>50?null:calcMul(s.qhrPromo?rr.qoyodHrOfferYearly:rr.qoyodHrYearly,n);
-  add('qoyod','hr','QHR — '+n+' موظفين',['employees'],'scope-qhr','السنوي فقط منشور؛ '+(s.qhrPromo?'عرض محدود 120 ريالًا/موظف/سنة':'السعر المعتاد 180 ريالًا/موظف/سنة')+'. أكثر من 50 موظفًا يحتاج عرضًا.',null,annual);
+  const n=s.employees,annual=n>50?null:calcMul(s.qhrPromo&&!s.renewal?rr.qoyodHrOfferYearly:rr.qoyodHrYearly,n);
+  add('qoyod','hr','QHR — '+n+' موظفين',['employees'],'scope-qhr','السنوي فقط منشور؛ '+(s.qhrPromo&&!s.renewal?'عرض محدود 120 ريالًا/موظف/سنة':'السعر المعتاد 180 ريالًا/موظف/سنة')+'. أكثر من 50 موظفًا يحتاج عرضًا.',null,annual);
  }
  if(has('delivery','presales','fleet')){
   quote('qoyod','distribution','QEnterprise / بديل للتوزيع والمندوبين',['delivery','presales','fleet'],'field-qoyod-delivery','QEnterprise منتج منفصل بعرض سعر ولا يشمل التصنيع حاليًا؛ السعر الإضافي أو البديل لا يمكن تأكيده حتى يُثبت التوافق مع Advanced.');
@@ -92,15 +102,16 @@ export function compareScope(input={},required=modules.map(m=>m[0]),overrides={}
   quote('qoyod','industry','حل مخزون غذائي وتصنيع / جودة وصيانة متقدمة',['manufacturing','inventory','quality','maintenance'],'q2-mfg','يلزم حل خارجي أو بديل لتغطية الدفعات والصلاحية ومراكز العمل والجودة والصيانة بحسب النطاق المختار؛ لا سعر موثق ولا تغطية مثبتة.');
   gap('qoyod','مخزون الدفعات والصلاحية وMRP والجودة والصيانة',['inventory','manufacturing','quality','maintenance'],'q2-expiry','قيود المحاسبي لا يدعم تتبع الدفعات والصلاحية؛ لم تثبت بقية الوظائف الصناعية المتقدمة. لا يتحول الغياب إلى تكلفة صفر.');
  }
- if(has('sales'))gap('qoyod','قوائم أسعار خاصة لكل عميل',['sales'],'q2-prices','المورد يصرح بعدم دعمها أصليًا. البديل يدوي أو عمل خارجي يحتاج نطاقًا.');
- if(has('documents'))quote('qoyod','documents','نظام إدارة وثائق مستقل',['documents'],'q2-plans','مرفقات المعاملات ليست مكتبة مستندات كاملة؛ حل مستقل حسب الحاجة.');
+ if(has('sales','presales')){gap('qoyod','قوائم أسعار خاصة لكل عميل',['sales','presales'],'q2-prices','دليل الاستخدام ينفي قوائم الأسعار الخاصة بالعملاء في المحاسبة؛ صفحة تسويقية أخرى تذكر أسعارًا مخصصة. يلزم تأكيد مكتوب أو حل بديل.');quote('qoyod','customer-prices','حل قوائم أسعار العملاء',['sales','presales'],'q2-prices','السعر غير معروف؛ لا يفترض أن تعديل الفاتورة يدويًا يكافئ قوائم الأسعار.');}
+ if(has('approvals')){gap('qoyod','سير موافقات عام للعمليات',['approvals'],'q2-roles','الموثق صلاحيات واعتماد معاملات معينة؛ محرك عام للعمليات غير مثبت ضمن Advanced.');if(!has('delivery','presales','fleet'))quote('qoyod','workflow','محرك الموافقات / حل خارجي',['approvals'],'field-qoyod-delivery','QEnterprise منتج مستقل؛ نطاق الموافقات والتكلفة يحتاجان عرضًا.');}
+ if(has('documents')){quote('qoyod','documents','نظام إدارة وثائق مستقل',['documents'],'q2-plans','مرفقات المعاملات ليست مكتبة مستندات كاملة؛ حل مستقل حسب الحاجة.');gap('qoyod','إدارة المستندات المتكاملة',['documents'],'q2-plans','التغطية ليست مثبتة ضمن Advanced.');}
  if(has('technology'))inc('qoyod','API وحقول مخصصة وQoyod AI',['technology'],'qoyod-ai','AI لإعداد الحساب، وليس مساويًا لوكلاء العمليات؛ أي مساعد خارجي مشروع مستقل.');
  if(needsSalla)quote('qoyod','salla','تكامل سلة ومزامنة المخزون',[],'q2-faq','التكامل معلن؛ السعر ونطاق المزامنة يحتاجان تأكيدًا.');
  // Daftra: Comprehensive includes MRP and core apps; distinct products/coverage gaps are explicit.
  inc('daftra','الشاملة — Accounting · POS · Inventory · Purchase · Sales · Manufacturing · Barcode',['accounting','pos','inventory','purchase','sales','manufacturing','barcode'],'daftra-pricing','المصنع والـBOM ومحطات العمل والتكاليف ضمن الشاملة.');
  inc('daftra','Sales Orders · المخزون · CRM · HR · المصروفات · التقارير · الموافقات · الوثائق',['presales','delivery','crm','employees','expenses','dashboards','approvals','documents'],'daftra-pricing');
  inc('daftra','API · حقول مخصصة · AI Coins',['integration','technology'],'daftra-pricing','الاستهلاك الإضافي للذكاء الاصطناعي غير محسوب.');
- if(has('employees')&&s.hrOnlyUsers>3)add('daftra','hr-only','حسابات HR فقط — '+(s.hrOnlyUsers-3)+' إضافية',['employees'],'daftra-pricing','3 حسابات موظفين HR فقط مشمولة؛ لا نكرر حساب المستخدمين الكاملين.',calcMul(rr.daftraHrMonthly,s.hrOnlyUsers-3),calcMul(rr.daftraHrYearlyMonthly,12*(s.hrOnlyUsers-3)));
+ if(has('employees')&&hrOnly>3)add('daftra','hr-only','حسابات HR فقط — '+(hrOnly-3)+' إضافية',['employees'],'daftra-pricing','3 حسابات HR فقط مشمولة. العدد التقديري هو الأكبر من المدخل اليدوي وفارق الموظفين عن المستخدمين؛ تحقق من الأدوار الفعلية.',calcMul(rr.daftraHrMonthly,hrOnly-3),calcMul(rr.daftraHrYearlyMonthly,12*(hrOnly-3)));
  if(has('delivery')){
   quote('daftra','routes','Couriers on Routes — إدارة مسارات المندوبين',['delivery'],'field-daftra-routes','تطبيق موثق؛ لم أجد سعرًا منفصلًا أو إثبات شموله في الشاملة؛ أدخل عرضًا مؤكدًا حتى لو كان 0.');
   gap('daftra','تجميع حمولة المركبة وتتبع التسليم المتقدم',['delivery'],'field-daftra-routes','التجهيز وسند التسليم مدعومان؛ تخطيط حمولة ومسار المركبة كاملًا غير مثبت.');
@@ -109,7 +120,9 @@ export function compareScope(input={},required=modules.map(m=>m[0]),overrides={}
   quote('daftra','operations','استكمال الجودة / الأسطول / الصيانة الوقائية',['quality','fleet','maintenance'],'d2-quality-form','نماذج الجودة وصيانة الأصل متاحة بحدود؛ يلزم حل أو تهيئة إضافية حسب الوحدات المختارة، دون سعر أو تغطية كاملة مثبتة.');
   gap('daftra','الجودة الصناعية وإدارة الأسطول والصيانة الوقائية',['quality','fleet','maintenance'],'d2-operations','الوظائف المساندة ليست مكافئة لوحدات Odoo الكاملة من حيث العمق الموثق.');
  }
- if(needsSalla){add('daftra','salla','تطبيق سلة المدفوع',[],'daftra-salla-price-2026','الموصل يعلن المزامنة؛ وثائق أقدم تختلف في نطاق مزامنة المخزون، يلزم اختبارها.',r.daftraSallaMonthly,r.daftraSallaAnnual);gap('daftra','مزامنة مخزون سلة في الاتجاه المطلوب',[],'daftra-salla-price-2026','النطاق يحتاج اختبارًا بسبب اختلاف وثائق المورد؛ رسوم إضافية محتملة.');}
+ if(needsSalla){add('daftra','salla','تطبيق سلة المدفوع',[],'daftra-salla-price-2026','الفواتير المكتملة والمرتجعات تخصم المخزون في دفترة؛ إعلان الموصل لا يثبت مزامنة الأرصدة المستمرة.',r.daftraSallaMonthly,r.daftraSallaAnnual);gap('daftra','مزامنة أرصدة سلة في الاتجاه المطلوب',[],'audit-daftra-salla','دليل الربط ينفي مزامنة الأرصدة المستمرة؛ يلزم حل آخر أو اختبار تكامل يثبتها.');quote('daftra','salla-stock','استكمال مزامنة أرصدة المخزون',[],'audit-daftra-salla','لا سعر مثبت لحل مستقل.');}
+ if(has('inventory','manufacturing'))gap('daftra','تتبع دفعات الخامات حتى المنتج النهائي وتكلفة العمل التفصيلية',['inventory','manufacturing'],'d2-stock','إدارة الدفعات والتصنيع موثقتان؛ التتبع عبر مراحل الإنتاج وعمق تكاليف التشغيل يحتاجان اختبارًا.');
+ if(has('presales','sales'))gap('daftra','سير طلب المندوب من الجوال',['presales','sales'],'d2-mobile','اختبر الطلب المستقل من الجوال وصلاحياته قبل اعتماد التغطية.');
  // Optional advanced capabilities are not forced into the ordinary retail + delivery scenario.
  if(s.integratedMada&&needsPOS)for(const v of Object.values(by)){
   const ids={odoo:'o2-mada',zoho:'z2-paytabs',qoyod:'q2-hala',daftra:'d2-mada'};
@@ -126,7 +139,7 @@ export function compareScope(input={},required=modules.map(m=>m[0]),overrides={}
   const lm=v.lines,knownMonthly=withVat(nsum(lm,'monthly')),knownAnnual=withVat(nsum(lm,'annual'));
   const missingMonthly=lm.filter(l=>l.monthly===null),missingAnnual=lm.filter(l=>l.annual===null);
   const setupValue=quoteInputs[v.id+':implementation']?.once;
-  const setup=setupValue===undefined||setupValue===''?null:Math.max(0,Number(setupValue));
+  const setup=s.renewal?0:setupValue===undefined||setupValue===''?null:Math.max(0,Number(setupValue));
   const functionalComplete=v.gaps.length===0;
   return {...v,knownMonthly,knownAnnual,monthly:!missingMonthly.length&&functionalComplete?knownMonthly:null,annual:!missingAnnual.length&&functionalComplete?knownAnnual:null,missingMonthly,missingAnnual,setup:setup===null||!Number.isFinite(setup)?null:withVat(setup),functionalComplete,recurringComplete:functionalComplete&&!missingMonthly.length&&!missingAnnual.length};
  });
