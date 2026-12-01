@@ -13,7 +13,7 @@ const definitions=[
 export const sources={};
 export const features=definitions.map(([id,section,label,module,preliminary])=>({id,section,label,module,preliminary,cells:Object.fromEntries(vendors.map((v,i)=>[v.id,{status:'U',detail:'لم يُثبت هذا المتطلب بدليل رسمي محدد في هذه المراجعة. يلزم تأكيد نطاق الخطة وطريقة التشغيل.',sources:[],preliminary:preliminary[i]}]))}));
 export function evidence(featureIds,vendor,status,sourceIds,detail){for(const id of featureIds.split(' ')){const f=features.find(x=>x.id===id);if(!f)throw new Error(`Unknown feature ${id}`);f.cells[vendor]={...f.cells[vendor],status,sources:sourceIds.split(' ').filter(Boolean),detail};}}
-export const defaultRequired=['accounting','pos','inventory','purchase','sales','presales','delivery','manufacturing','barcode','quality','crm','employees','integration'];
+export const defaultRequired=modules.map(m=>m[0]);
 // Count duplicated details only once.
 const repeated=new Set(['mfgBom','mfgOrders','mfgCenters','mfgCost','mfgWaste','mfgQuality','mfgMaintenance','posEase','driverApp']);
 export const fieldGroups={presales:['priceLists','preSales','mobileOrder'],delivery:['picking','deliveryNotes','deliveryActual','driverApp','dispatch','routes']};
